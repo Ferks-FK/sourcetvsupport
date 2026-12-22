@@ -81,9 +81,11 @@ void* pfn_SteamGameServer_GetHSteamPipe = NULL;
 void* pfn_SteamGameServer_GetHSteamUser = NULL;
 void* pfn_SteamInternal_CreateInterface = NULL;
 void* pfn_SteamInternal_GameServer_Init = NULL;
+void* pfn_SteamGameServer_Shutdown = NULL;
 void* pfn_OpenSocketInternal = NULL;
 
 CDetour* detour_SteamInternal_GameServer_Init = NULL;
+CDetour* detour_SteamGameServer_Shutdown = NULL;
 
 // SourceHook
 SH_DECL_HOOK1_void(IHLTVDirector, SetHLTVServer, SH_NOATTRIB, 0, IHLTVServer*);
@@ -325,6 +327,14 @@ DETOUR_DECL_STATIC6(Handler_SteamInternal_GameServer_Init, bool, uint32, unIP, u
 
 	return true;
 }
+
+// bug##: steamclient.so is unloaded here, LogOff hook has to be removed before that
+DETOUR_DECL_STATIC0(Handler_SteamGameServer_Shutdown, void)
+{
+	g_Extension.OnGameServer_Shutdown();
+
+	DETOUR_STATIC_CALL(Handler_SteamGameServer_Shutdown)();
+}
 #endif
 
 DETOUR_DECL_MEMBER0(Handler_CFrameSnapshotManager_LevelChanged, void)
@@ -384,6 +394,7 @@ void SMExtension::Load()
 	CFogVolume::detour_FindFogVolumeForPosition->EnableDetour();
 #if SOURCE_ENGINE == SE_LEFT4DEAD2
 	detour_SteamInternal_GameServer_Init->EnableDetour();
+	detour_SteamGameServer_Shutdown->EnableDetour();
 	CBaseClient::detour_SendFullConnectEvent->EnableDetour();
 #endif
 
@@ -427,6 +438,7 @@ void SMExtension::Unload()
 		{ CHLTVServer::detour_AddNewFrame },
 		{ CBaseClient::detour_SendFullConnectEvent },
 		{ detour_SteamInternal_GameServer_Init },
+		{ detour_SteamGameServer_Shutdown },
 		{ CSteam3Server::detour_NotifyClientDisconnect },
 		{ CFrameSnapshotManager::detour_LevelChanged },
 		{ CBaseAbility::detour_ShouldTransmit },
@@ -573,6 +585,7 @@ bool SMExtension::SetupFromSteamAPILibrary(char* error, int maxlength)
 	} s_symbols[] = {
 		{ "SteamInternal_CreateInterface", pfn_SteamInternal_CreateInterface },
 		{ "SteamInternal_GameServer_Init", pfn_SteamInternal_GameServer_Init },
+		{ "SteamGameServer_Shutdown", pfn_SteamGameServer_Shutdown },
 		{ "SteamGameServer_GetHSteamPipe", pfn_SteamGameServer_GetHSteamPipe },
 		{ "SteamGameServer_GetHSteamUser", pfn_SteamGameServer_GetHSteamUser },
 	};
@@ -604,6 +617,7 @@ bool SMExtension::CreateDetours(char* error, size_t maxlength)
 	} s_detours[] = {
 #if SOURCE_ENGINE == SE_LEFT4DEAD2
 		HOOK_STATIC("SteamInternal_GameServer_Init", detour_SteamInternal_GameServer_Init, Handler_SteamInternal_GameServer_Init, pfn_SteamInternal_GameServer_Init),
+		HOOK_STATIC("SteamGameServer_Shutdown", detour_SteamGameServer_Shutdown, Handler_SteamGameServer_Shutdown, pfn_SteamGameServer_Shutdown),
 		HOOK_MEMBER("CBaseClient::SendFullConnectEvent", CBaseClient::detour_SendFullConnectEvent, Handler_CBaseClient_SendFullConnectEvent, CBaseClient::pfn_SendFullConnectEvent),
 #endif
 		HOOK_MEMBER("CBaseServer::IsExclusiveToLobbyConnections", CBaseServer::detour_IsExclusiveToLobbyConnections, Handler_CBaseServer_IsExclusiveToLobbyConnections, CBaseServer::pfn_IsExclusiveToLobbyConnections),
